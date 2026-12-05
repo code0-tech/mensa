@@ -3,7 +3,7 @@ data "docker_registry_image" "tbot" {
 }
 
 data "docker_registry_image" "otel_collector" {
-  name = "otel/opentelemetry-collector-contrib:0.165.0"
+  name = "otel/opentelemetry-collector-contrib:0.166.0"
 }
 
 data "gitlab_project_variable" "teleport_signoz_join_token" {
