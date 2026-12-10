@@ -1,0 +1,34 @@
+apiVersion: resources.teleport.dev/v1
+kind: TeleportRoleV8
+metadata:
+  name: mwi-backup-runner
+spec:
+  allow:
+    logins:
+      - pipeline
+    node_labels:
+      "server":
+        - "staging"
+        - "production"
+---
+apiVersion: resources.teleport.dev/v1
+kind: TeleportBotV1
+metadata:
+  name: backup-runner
+spec:
+  roles:
+    - mwi-backup-runner
+---
+apiVersion: resources.teleport.dev/v2
+kind: TeleportProvisionToken
+metadata:
+  name: backup-runner
+spec:
+  roles:
+    - Bot
+  bot_name: backup-runner
+  join_method: gitlab
+  gitlab:
+    domain: gitlab.com
+    allow:
+      - project_path: code0-tech/infrastructure/backup-runner
