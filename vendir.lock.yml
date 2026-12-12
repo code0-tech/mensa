@@ -2,11 +2,10 @@ apiVersion: vendir.k14s.io/v1alpha1
 directories:
 - contents:
   - git:
-      commitTitle: Bump x/net and pass replacements through when building runc and
-        runc-shim...
-      sha: f6973cb850e9b245585363d15bde80904ac862fd
+      commitTitle: Bump kine to v0.17.8...
+      sha: 77c474604bef328a4fd421fd5161c9ab3acedf32
       tags:
-      - v1.37.2+k3s1
+      - v1.37.3+k3s1
     path: .
   path: modules/k3s/server_node/vendor
 - contents:
