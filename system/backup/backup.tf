@@ -4,6 +4,28 @@ resource "cloudflare_r2_bucket" "backups" {
   jurisdiction = "eu"
 }
 
+resource "cloudflare_r2_bucket_lifecycle" "backups" {
+  account_id   = var.cloudflare_account_id
+  bucket_name  = cloudflare_r2_bucket.backups.name
+  jurisdiction = cloudflare_r2_bucket.backups.jurisdiction
+
+  rules = [{
+    id      = "Expire PostgreSQL backups after 30 days"
+    enabled = true
+
+    conditions = {
+      prefix = "pg/"
+    }
+
+    delete_objects_transition = {
+      condition = {
+        type    = "Age"
+        max_age = 30 * 24 * 60 * 60
+      }
+    }
+  }]
+}
+
 locals {
   backup_runner_project = "code0-tech/infrastructure/backup-runner"
   backup_r2_permission  = "Workers R2 Storage Bucket Item Write"
@@ -20,7 +42,7 @@ data "cloudflare_api_token_permission_groups_list" "r2_bucket_item_write" {
 }
 
 resource "cloudflare_api_token" "backup_runner_r2" {
-  name = "backup-runner-r2"
+  name = "Code0 backup-runner-r2"
 
   policies = [{
     effect = "allow"
@@ -65,4 +87,25 @@ resource "gitlab_project_variable" "backup_runner" {
   value     = each.value.value
   masked    = each.value.masked
   protected = true
+}
+
+resource "gitlab_repository_file" "backup_runner_entrypoint" {
+  project        = local.backup_runner_project
+  branch         = "main"
+  commit_message = "Update pipeline entrypoint"
+  encoding       = "text"
+  file_path      = ".gitlab-ci.yml"
+  content        = <<-EOF
+  include:
+    - project: code0-tech/infrastructure/mensa
+      ref: main
+      file: pipelines/backup-runner/.gitlab-ci.yml
+  EOF
+}
+
+resource "gitlab_pipeline_schedule" "backup_runner" {
+  project     = local.backup_runner_project
+  description = "Run backups"
+  ref         = "refs/heads/main"
+  cron        = "0 1 * * *"
 }
