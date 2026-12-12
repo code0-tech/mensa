@@ -28,6 +28,12 @@ module "domain" {
   cloudflare_api_token = var.cloudflare_api_token
 }
 
+module "backup" {
+  source = "../../system/backup"
+  cloudflare_account_id = var.cloudflare_account_id
+  cloudflare_api_token = var.cloudflare_api_token
+}
+
 module "gitlab" {
   source = "../../system/gitlab"
 }
