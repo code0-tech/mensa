@@ -9,21 +9,38 @@ resource "cloudflare_r2_bucket_lifecycle" "backups" {
   bucket_name  = cloudflare_r2_bucket.backups.name
   jurisdiction = cloudflare_r2_bucket.backups.jurisdiction
 
-  rules = [{
-    id      = "Expire PostgreSQL backups after 30 days"
-    enabled = true
+  rules = [
+    {
+      id      = "Expire PostgreSQL backups after 30 days"
+      enabled = true
 
-    conditions = {
-      prefix = "pg/"
-    }
+      conditions = {
+        prefix = "pg/"
+      }
 
-    delete_objects_transition = {
-      condition = {
-        type    = "Age"
-        max_age = 30 * 24 * 60 * 60
+      delete_objects_transition = {
+        condition = {
+          type    = "Age"
+          max_age = 30 * 24 * 60 * 60
+        }
+      }
+    },
+    {
+      id      = "Expire multipart uploads after 7 days"
+      enabled = true
+
+      conditions = {
+        prefix = ""
+      }
+
+      abort_multipart_uploads_transition = {
+        condition = {
+          type    = "Age"
+          max_age = 7 * 24 * 60 * 60
+        }
       }
     }
-  }]
+  ]
 }
 
 locals {
