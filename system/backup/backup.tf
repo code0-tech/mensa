@@ -120,6 +120,15 @@ resource "gitlab_repository_file" "backup_runner_entrypoint" {
   EOF
 }
 
+resource "gitlab_repository_file" "backup_runner_tbot_otlp_tunnel" {
+  project        = local.backup_runner_project
+  branch         = "main"
+  commit_message = "Update tbot OTLP tunnel config"
+  encoding       = "text"
+  file_path      = "tbot-otlp-tunnel.yaml"
+  content        = file("${path.module}/../../pipelines/backup-runner/tbot-otlp-tunnel.yaml")
+}
+
 resource "gitlab_pipeline_schedule" "backup_runner" {
   project     = local.backup_runner_project
   description = "Run backups"

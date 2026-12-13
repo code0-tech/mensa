@@ -15,22 +15,27 @@ variables:
   RCLONE_CONFIG_R2_TYPE: s3
   RCLONE_CONFIG_R2_PROVIDER: Cloudflare
   RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+  OTLP_TUNNEL_PORT: "4318"
 
-.backup:postgres:
-  stage: backup
-  image: ghcr.io/code0-tech/build-images/backup-runner:715.1
-  timeout: 30m
-  interruptible: false
+.teleport:install:
   id_tokens:
     TBOT_GITLAB_JWT:
       aud: tp.code0.tech
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-    - if: $CI_PIPELINE_SOURCE == "web"
   before_script:
     - curl -fsSL "https://${TELEPORT_PROXY}/scripts/install.sh" -o /tmp/teleport-install.sh
     - bash /tmp/teleport-install.sh
     - tbot version
+
+.backup:postgres:
+  extends:
+    - .teleport:install
+  stage: backup
+  image: ghcr.io/code0-tech/build-images/backup-runner:718.1
+  timeout: 30m
+  interruptible: false
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
   script:
     - >
       tbot start identity
@@ -47,6 +52,8 @@ variables:
       # Do not leave a (possibly truncated) object behind when anything in the pipeline fails
       trap 'rc=$?; if [ "$rc" -ne 0 ]; then rclone deletefile "$REMOTE" 2>/dev/null || true; fi' EXIT
 
+      BACKUP_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+
       tsh --identity=/tmp/tbot/identity --proxy="${TELEPORT_PROXY}" \
         ssh "pipeline@${NODE}" \
         "docker exec ${CONTAINER} pg_dump --username=${DB_USER} --dbname=${DB_NAME} --format=custom --compress=zstd:3" \
@@ -59,6 +66,15 @@ variables:
         echo "Backup is smaller than ${MIN_BACKUP_BYTES} bytes, treating as failed" >&2
         exit 1
       fi
+
+      BACKUP_FINISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+      {
+        echo "BACKUP_STARTED_AT=${BACKUP_STARTED_AT}"
+        echo "BACKUP_FINISHED_AT=${BACKUP_FINISHED_AT}"
+      } > backup.env
+  artifacts:
+    reports:
+      dotenv: backup.env
 
 backup:codezero-staging:
   extends:
@@ -122,8 +138,10 @@ backup:cygnus-production:
 
 .verify:postgres:
   stage: verify
-  image: ghcr.io/code0-tech/build-images/backup-runner:715.1
+  image: ghcr.io/code0-tech/build-images/backup-runner:718.1
   timeout: 10m
+  extends:
+    - .teleport:install
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
     - if: $CI_PIPELINE_SOURCE == "web"
@@ -186,6 +204,52 @@ backup:cygnus-production:
       fi
 
       echo "All checks passed"
+
+      # 5. Report the successful backup to SigNoz as a span covering the dump + upload.
+      report_backup() {
+        tbot start -c "${CI_PROJECT_DIR}/tbot-otlp-tunnel.yaml" > /tmp/tbot-tunnel.log 2>&1 &
+        TBOT_PID=$!
+
+        # Wait until the tunnel accepts connections
+        for _ in $(seq 1 60); do
+          if (exec 3<>"/dev/tcp/127.0.0.1/${OTLP_TUNNEL_PORT}") 2>/dev/null; then
+            break
+          fi
+          sleep 1
+        done
+
+        ATTRS="backup.target=${TARGET},backup.object=${LATEST_NAME},backup.size_bytes=${LATEST_SIZE}"
+        if [ -n "${SIZE_CHANGE:-}" ]; then
+          ATTRS="${ATTRS},backup.size_change_percent=${SIZE_CHANGE}"
+        fi
+        ATTRS="${ATTRS},ci.pipeline.id=${CI_PIPELINE_ID},ci.job.url=${CI_JOB_URL}"
+
+        local rc=0
+        timeout 60 otel-cli span \
+          --verbose --fail \
+          --endpoint "http://127.0.0.1:${OTLP_TUNNEL_PORT}" \
+          --protocol http/protobuf \
+          --timeout 30s \
+          --service gl-backup-runner \
+          --name backup \
+          --kind internal \
+          --status-code ok \
+          --start "${BACKUP_STARTED_AT}" \
+          --end "${BACKUP_FINISHED_AT}" \
+          --attrs "${ATTRS}" || rc=$?
+
+        kill "${TBOT_PID}" 2>/dev/null || true
+        if [ "${rc}" -ne 0 ]; then
+          cat /tmp/tbot-tunnel.log >&2
+        fi
+        return "${rc}"
+      }
+
+      if report_backup; then
+        echo "Reported backup to SigNoz"
+      else
+        echo "WARNING: could not report the backup to SigNoz" >&2
+      fi
 
 verify:codezero-staging:
   extends:
