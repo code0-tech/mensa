@@ -70,6 +70,56 @@ backup:codezero-staging:
     DB_USER: sagittarius
     DB_NAME: sagittarius_production
 
+backup:crater-staging:
+  extends:
+    - .backup:postgres
+  variables:
+    TARGET: crater-staging
+    NODE: v2202606227532477016
+    CONTAINER: staging-crater-postgres
+    DB_USER: crater
+    DB_NAME: crater_production
+
+backup:cygnus-staging:
+  extends:
+    - .backup:postgres
+  variables:
+    TARGET: cygnus-staging
+    NODE: v2202606227532477016
+    CONTAINER: staging_cygnus_postgres
+    DB_USER: cygnus
+    DB_NAME: payload
+
+backup:codezero-production:
+  extends:
+    - .backup:postgres
+  variables:
+    TARGET: codezero-production
+    NODE: v2202611227532557028
+    CONTAINER: codezero-postgres
+    DB_USER: sagittarius
+    DB_NAME: sagittarius_production
+
+backup:crater-production:
+  extends:
+    - .backup:postgres
+  variables:
+    TARGET: crater-production
+    NODE: v2202611227532557028
+    CONTAINER: production-crater-postgres
+    DB_USER: crater
+    DB_NAME: crater_production
+
+backup:cygnus-production:
+  extends:
+    - .backup:postgres
+  variables:
+    TARGET: cygnus-production
+    NODE: v2202611227532557028
+    CONTAINER: production_cygnus_postgres
+    DB_USER: cygnus
+    DB_NAME: payload
+
 .verify:postgres:
   stage: verify
   image: ghcr.io/code0-tech/build-images/backup-runner:715.1
@@ -144,3 +194,43 @@ verify:codezero-staging:
     - backup:codezero-staging
   variables:
     TARGET: codezero-staging
+
+verify:crater-staging:
+  extends:
+    - .verify:postgres
+  needs:
+    - backup:crater-staging
+  variables:
+    TARGET: crater-staging
+
+verify:cygnus-staging:
+  extends:
+    - .verify:postgres
+  needs:
+    - backup:cygnus-staging
+  variables:
+    TARGET: cygnus-staging
+
+verify:codezero-production:
+  extends:
+    - .verify:postgres
+  needs:
+    - backup:codezero-production
+  variables:
+    TARGET: codezero-production
+
+verify:crater-production:
+  extends:
+    - .verify:postgres
+  needs:
+    - backup:crater-production
+  variables:
+    TARGET: crater-production
+
+verify:cygnus-production:
+  extends:
+    - .verify:postgres
+  needs:
+    - backup:cygnus-production
+  variables:
+    TARGET: cygnus-production
