@@ -18,6 +18,7 @@ metadata:
 spec:
   roles:
     - mwi-backup-runner
+    - mwi-app-signoz-otlp
 ---
 apiVersion: resources.teleport.dev/v2
 kind: TeleportProvisionToken

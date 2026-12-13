@@ -1,0 +1,15 @@
+version: v2
+
+proxy_server: tp.code0.tech:443
+
+onboarding:
+  join_method: gitlab
+  token: backup-runner
+
+storage:
+  type: memory
+
+services:
+  - type: application-tunnel
+    app_name: signoz-otlp
+    listen: tcp://127.0.0.1:4318
