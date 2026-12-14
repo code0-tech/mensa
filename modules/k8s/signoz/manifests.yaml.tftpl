@@ -30,6 +30,13 @@ spec:
     global:
       clusterName: ${cluster_name}
 
+    # Keeping ZooKeeper for now. Rollback not possible on Clickhouse Keeper
+    # Will be migrated as a separate step
+    zookeeper:
+      enabled: true
+    keeper:
+      enabled: false
+
     clickhouse:
       resources:
         requests:
@@ -65,50 +72,137 @@ spec:
               <vertical_merge_algorithm_min_bytes_to_activate>0</vertical_merge_algorithm_min_bytes_to_activate>
             </merge_tree>
           </clickhouse>
-      clickhouseOperator:
-        # reduce ttl of internal tables we don't use anyway
-        metricLog:
-          ttl: 1
-          flushInterval: 7500
-        asynchronousMetricLog:
-          ttl: 1
-          flushInterval: 7500
-        queryLog:
-          ttl: 3
-          flushInterval: 7500
-        queryThreadLog:
-          ttl: 1
-          flushInterval: 7500
-        queryViewsLog:
-          ttl: 1
-          flushInterval: 7500
-        partLog:
-          ttl: 3
-          flushInterval: 7500
-        traceLog:
-          ttl: 1
-          flushInterval: 7500
-        sessionLog:
-          ttl: 1
-          flushInterval: 7500
-        zookeeperLog:
-          ttl: 1
-          flushInterval: 7500
-        processorsProfileLog:
-          ttl: 1
-          flushInterval: 7500
-        asynchronousInsertLog:
-          ttl: 1
-          flushInterval: 7500
-        backupLog:
-          ttl: 3
-          flushInterval: 7500
-        blobStorageLog:
-          ttl: 3
-          flushInterval: 7500
-        crashLog:
-          ttl: 7
-          flushInterval: 7500
+
+    # reduce ttl of internal tables we don't use anyway
+    altinity-clickhouse-operator:
+      configs:
+        configdFiles:
+          01-clickhouse-03-query_log.xml: |
+            <yandex>
+                <query_log replace="1">
+                    <database>system</database>
+                    <table>query_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 3 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </query_log>
+            </yandex>
+          01-clickhouse-04-part_log.xml: |
+            <yandex>
+                <part_log replace="1">
+                    <database>system</database>
+                    <table>part_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 3 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </part_log>
+            </yandex>
+          01-clickhouse-05-trace_log.xml: |
+            <yandex>
+                <trace_log replace="1">
+                    <database>system</database>
+                    <table>trace_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 1 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </trace_log>
+            </yandex>
+          01-clickhouse-06-asynchronous_insert_log.xml: |
+            <yandex>
+                <asynchronous_insert_log replace="1">
+                    <database>system</database>
+                    <table>asynchronous_insert_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 1 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </asynchronous_insert_log>
+            </yandex>
+          01-clickhouse-07-asynchronous_metric_log.xml: |
+            <yandex>
+                <asynchronous_metric_log replace="1">
+                    <database>system</database>
+                    <table>asynchronous_metric_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 1 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </asynchronous_metric_log>
+            </yandex>
+          01-clickhouse-08-backup_log.xml: |
+            <yandex>
+                <backup_log replace="1">
+                    <database>system</database>
+                    <table>backup_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 3 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </backup_log>
+            </yandex>
+          01-clickhouse-09-blob_storage_log.xml: |
+            <yandex>
+                <blob_storage_log replace="1">
+                    <database>system</database>
+                    <table>blob_storage_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 3 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </blob_storage_log>
+            </yandex>
+          01-clickhouse-10-crash_log.xml: |
+            <yandex>
+                <crash_log replace="1">
+                    <database>system</database>
+                    <table>crash_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 7 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </crash_log>
+            </yandex>
+          01-clickhouse-11-metric_log.xml: |
+            <yandex>
+                <metric_log replace="1">
+                    <database>system</database>
+                    <table>metric_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 1 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </metric_log>
+            </yandex>
+          01-clickhouse-12-query_thread_log.xml: |
+            <yandex>
+                <query_thread_log replace="1">
+                    <database>system</database>
+                    <table>query_thread_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 1 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </query_thread_log>
+            </yandex>
+          01-clickhouse-13-query_views_log.xml: |
+            <yandex>
+                <query_views_log replace="1">
+                    <database>system</database>
+                    <table>query_views_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 1 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </query_views_log>
+            </yandex>
+          01-clickhouse-14-session_log.xml: |
+            <yandex>
+                <session_log replace="1">
+                    <database>system</database>
+                    <table>session_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 1 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </session_log>
+            </yandex>
+          01-clickhouse-15-zookeeper_log.xml: |
+            <yandex>
+                <zookeeper_log replace="1">
+                    <database>system</database>
+                    <table>zookeeper_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 1 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </zookeeper_log>
+            </yandex>
+          01-clickhouse-16-processors_profile_log.xml: |
+            <yandex>
+                <processors_profile_log replace="1">
+                    <database>system</database>
+                    <table>processors_profile_log</table>
+                    <engine>Engine = MergeTree PARTITION BY event_date ORDER BY event_time TTL event_date + interval 1 day</engine>
+                    <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                </processors_profile_log>
+            </yandex>
 
   valuesFrom:
     - kind: Secret
