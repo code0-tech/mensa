@@ -30,6 +30,10 @@ spec:
     global:
       clusterName: ${cluster_name}
 
+    signoz:
+      env:
+        signoz_alertmanager_signoz_external_url: https://signoz.code0.tech
+
     # Keeping ZooKeeper for now. Rollback not possible on Clickhouse Keeper
     # Will be migrated as a separate step
     zookeeper:
