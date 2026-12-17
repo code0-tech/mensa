@@ -1,14 +1,27 @@
 locals {
-  action_version = "0.0.0-experimental-3110890925-74bc6b9fd657508ded2f333c19efac4ceed83cf4"
+  action_version = "0.0.0-experimental-3211936240-9de311099948e9a22d684ec37a9c120effbdd746"
 
   actions = [
     "ai",
+    "airtable",
     "cron",
     "discord",
     "github",
+    "gls",
+    "google-sheets",
+    "hubspot",
     "mcp",
+    "notion",
+    "s3",
+    "sftp",
+    "shopify",
+    "shopware",
+    "slack",
     "smtp",
+    "stripe",
+    "telegram",
     "twilio",
+    "woocommerce",
   ]
 }
 
