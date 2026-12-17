@@ -1,5 +1,5 @@
 data "docker_registry_image" "cygnus" {
-  name = "ghcr.io/code0-tech/cygnus:2747"
+  name = "ghcr.io/code0-tech/cygnus:2787"
 }
 
 data "gitlab_project_variable" "stripe_public_key" {
@@ -21,6 +21,7 @@ module "cygnus" {
   }
   additional_envs = [
     "CRATER_GRAPHQL_URL=http://${module.crater.container_hostname}:3000/graphql",
+    "SAGITTARIUS_GRAPHQL_URL=http://${module.codezero.nginx_container_hostname}/graphql",
     "PAYLOAD_SKIP_EMAIL_VERIFY=true",
     "STRIPE_PUBLIC_KEY=${data.gitlab_project_variable.stripe_public_key.value}",
     "SCULPTOR_URL=https://staging.codezero.build",
