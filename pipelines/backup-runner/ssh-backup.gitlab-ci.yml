@@ -4,6 +4,7 @@ spec:
     type:
       options:
         - pg
+        - docker_volume
       description: The variant of backup to take
     target:
       description: The target of the backup to take
@@ -33,6 +34,17 @@ spec:
       rules:
         - if: $[[ inputs.type ]] == "pg"
           default: ""
+    ### DOCKER VOLUME INPUTS
+    docker_volume_container:
+      description: The container that has the volume mounted
+      rules:
+        - if: $[[ inputs.type ]] == "docker_volume"
+          default: ""
+    docker_volume_path:
+      description: The path inside the container where the volume is mounted
+      rules:
+        - if: $[[ inputs.type ]] == "docker_volume"
+          default: ""
 ---
 
 include:
@@ -49,14 +61,21 @@ include:
 .config:pg:$[[ inputs.target ]]:
   variables:
     BACKUP_EXTENSION: "dump"
+    COMPRESS_COMMAND: "cat" # already compressed
     REMOTE_COMMAND: "docker exec $[[ inputs.pg_container ]] pg_dump --username=$[[ inputs.pg_user ]] --dbname=$[[ inputs.pg_database ]] --format=custom --compress=zstd:3"
+
+.config:docker_volume:$[[ inputs.target ]]:
+  variables:
+    BACKUP_EXTENSION: "tar.zst"
+    COMPRESS_COMMAND: "zstd -3"
+    REMOTE_COMMAND: "docker cp $[[ inputs.docker_volume_container ]]:$[[ inputs.docker_volume_path ]]/. -"
 
 backup:$[[ inputs.type ]]:$[[ inputs.target ]]:
   extends:
     - .teleport:install
     - .config:$[[ inputs.type ]]:$[[ inputs.target ]]
   stage: backup
-  image: ghcr.io/code0-tech/build-images/backup-runner:718.1
+  image: ghcr.io/code0-tech/build-images/backup-runner:726.3
   timeout: 30m
   interruptible: false
   rules:
@@ -87,6 +106,7 @@ backup:$[[ inputs.type ]]:$[[ inputs.target ]]:
       tsh --identity=/tmp/tbot/identity --proxy="${TELEPORT_PROXY}" \
         ssh "pipeline@$[[ inputs.node ]]" \
         "${REMOTE_COMMAND}" \
+        | ${COMPRESS_COMMAND} \
         | age --recipient "${AGE_RECIPIENT}" \
         | rclone rcat "${REMOTE}"
 
