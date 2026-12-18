@@ -8,6 +8,8 @@ stages:
 
 include:
   - local: pipelines/backup-runner/teleport.gitlab-ci.yml
+
+  ### STAGING
   - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
     inputs:
       type: pg
@@ -34,6 +36,15 @@ include:
       pg_database: payload
   - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
     inputs:
+      type: docker_volume
+      target: cygnus-media-staging
+      node: v2202606227532477016
+      docker_volume_container: staging_cygnus_cygnus
+      docker_volume_path: /cygnus/.next/standalone/media
+
+  ### PRODUCTION
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
       type: pg
       target: codezero-production
       node: v2202611227532557028
@@ -56,3 +67,10 @@ include:
       pg_container: production_cygnus_postgres
       pg_user: cygnus
       pg_database: payload
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
+      type: docker_volume
+      target: cygnus-media-production
+      node: v2202611227532557028
+      docker_volume_container: production_cygnus_cygnus
+      docker_volume_path: /cygnus/.next/standalone/media

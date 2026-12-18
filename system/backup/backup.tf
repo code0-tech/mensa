@@ -26,6 +26,21 @@ resource "cloudflare_r2_bucket_lifecycle" "backups" {
       }
     },
     {
+      id      = "Expire docker volume backups after 30 days"
+      enabled = true
+
+      conditions = {
+        prefix = "docker_volume/"
+      }
+
+      delete_objects_transition = {
+        condition = {
+          type    = "Age"
+          max_age = 30 * 24 * 60 * 60
+        }
+      }
+    },
+    {
       id      = "Expire multipart uploads after 7 days"
       enabled = true
 

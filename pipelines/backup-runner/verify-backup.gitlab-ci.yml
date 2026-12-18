@@ -3,6 +3,7 @@ spec:
     type:
       options:
         - pg
+        - docker_volume
       description: The variant of backup to take
     target:
       description: The target of the backup to take
@@ -20,7 +21,7 @@ spec:
 
 verify:$[[ inputs.type ]]:$[[ inputs.target ]]:
   stage: verify
-  image: ghcr.io/code0-tech/build-images/backup-runner:718.1
+  image: ghcr.io/code0-tech/build-images/backup-runner:726.3
   timeout: 10m
   extends:
     - .teleport:install
