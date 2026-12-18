@@ -6,295 +6,53 @@ stages:
   - backup
   - verify
 
-variables:
-  TELEPORT_PROXY: tp.code0.tech:443
-  BACKUP_BUCKET: backups
-  MIN_BACKUP_BYTES: "1024"
-  MIN_SIZE_PERCENT_OF_PREVIOUS: "50"
-  MAX_BACKUP_AGE_MINUTES: "120"
-  RCLONE_CONFIG_R2_TYPE: s3
-  RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-  RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
-  OTLP_TUNNEL_PORT: "4318"
-
-.teleport:install:
-  id_tokens:
-    TBOT_GITLAB_JWT:
-      aud: tp.code0.tech
-  before_script:
-    - curl -fsSL "https://${TELEPORT_PROXY}/scripts/install.sh" -o /tmp/teleport-install.sh
-    - bash /tmp/teleport-install.sh
-    - tbot version
-
-.backup:postgres:
-  extends:
-    - .teleport:install
-  stage: backup
-  image: ghcr.io/code0-tech/build-images/backup-runner:718.1
-  timeout: 30m
-  interruptible: false
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-    - if: $CI_PIPELINE_SOURCE == "web"
-  script:
-    - >
-      tbot start identity
-      --oneshot
-      --destination=/tmp/tbot
-      --proxy-server="${TELEPORT_PROXY}"
-      --join-method=gitlab
-      --token=backup-runner
-    - TS=$(date -u +%Y-%m-%dT%H-%M-%SZ)
-    - REMOTE="r2:${BACKUP_BUCKET}/pg/${TARGET}/${TARGET}-${TS}.dump.age"
-    - |
-      set -euo pipefail
-
-      # Do not leave a (possibly truncated) object behind when anything in the pipeline fails
-      trap 'rc=$?; if [ "$rc" -ne 0 ]; then rclone deletefile "$REMOTE" 2>/dev/null || true; fi' EXIT
-
-      BACKUP_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
-
-      tsh --identity=/tmp/tbot/identity --proxy="${TELEPORT_PROXY}" \
-        ssh "pipeline@${NODE}" \
-        "docker exec ${CONTAINER} pg_dump --username=${DB_USER} --dbname=${DB_NAME} --format=custom --compress=zstd:3" \
-        | age --recipient "${AGE_RECIPIENT}" \
-        | rclone rcat "${REMOTE}"
-
-      SIZE=$(rclone lsf --format s "${REMOTE}")
-      echo "Uploaded ${REMOTE} (${SIZE} bytes)"
-      if [ "${SIZE}" -lt "${MIN_BACKUP_BYTES}" ]; then
-        echo "Backup is smaller than ${MIN_BACKUP_BYTES} bytes, treating as failed" >&2
-        exit 1
-      fi
-
-      BACKUP_FINISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
-      {
-        echo "BACKUP_STARTED_AT=${BACKUP_STARTED_AT}"
-        echo "BACKUP_FINISHED_AT=${BACKUP_FINISHED_AT}"
-      } > backup.env
-  artifacts:
-    reports:
-      dotenv: backup.env
-
-backup:codezero-staging:
-  extends:
-    - .backup:postgres
-  variables:
-    TARGET: codezero-staging
-    NODE: v2202606227532477016
-    CONTAINER: codezero-postgres
-    DB_USER: sagittarius
-    DB_NAME: sagittarius_production
-
-backup:crater-staging:
-  extends:
-    - .backup:postgres
-  variables:
-    TARGET: crater-staging
-    NODE: v2202606227532477016
-    CONTAINER: staging-crater-postgres
-    DB_USER: crater
-    DB_NAME: crater_production
-
-backup:cygnus-staging:
-  extends:
-    - .backup:postgres
-  variables:
-    TARGET: cygnus-staging
-    NODE: v2202606227532477016
-    CONTAINER: staging_cygnus_postgres
-    DB_USER: cygnus
-    DB_NAME: payload
-
-backup:codezero-production:
-  extends:
-    - .backup:postgres
-  variables:
-    TARGET: codezero-production
-    NODE: v2202611227532557028
-    CONTAINER: codezero-postgres
-    DB_USER: sagittarius
-    DB_NAME: sagittarius_production
-
-backup:crater-production:
-  extends:
-    - .backup:postgres
-  variables:
-    TARGET: crater-production
-    NODE: v2202611227532557028
-    CONTAINER: production-crater-postgres
-    DB_USER: crater
-    DB_NAME: crater_production
-
-backup:cygnus-production:
-  extends:
-    - .backup:postgres
-  variables:
-    TARGET: cygnus-production
-    NODE: v2202611227532557028
-    CONTAINER: production_cygnus_postgres
-    DB_USER: cygnus
-    DB_NAME: payload
-
-.verify:postgres:
-  stage: verify
-  image: ghcr.io/code0-tech/build-images/backup-runner:718.1
-  timeout: 10m
-  extends:
-    - .teleport:install
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-    - if: $CI_PIPELINE_SOURCE == "web"
-  script:
-    - |
-      set -euo pipefail
-
-      PREFIX="r2:${BACKUP_BUCKET}/pg/${TARGET}/"
-
-      # Object names contain a sortable timestamp, so sorting by name sorts by creation time.
-      # Output format per line: <modtime>;<name>;<size>
-      LIST=$(rclone lsf --files-only --format tps "${PREFIX}" | sort -t';' -k2,2)
-      if [ -z "${LIST}" ]; then
-        echo "No backups found under ${PREFIX}" >&2
-        exit 1
-      fi
-
-      IFS=';' read -r LATEST_TIME LATEST_NAME LATEST_SIZE <<< "$(tail -n 1 <<< "${LIST}")"
-      echo "Latest backup: ${LATEST_NAME} (${LATEST_SIZE} bytes, written ${LATEST_TIME} UTC)"
-
-      # 1. Freshness: the newest object must come from this pipeline run
-      AGE_MINUTES=$(( ( $(date -u +%s) - $(date -u -d "${LATEST_TIME}" +%s) ) / 60 ))
-      echo "Age: ${AGE_MINUTES} minutes"
-      if [ "${AGE_MINUTES}" -gt "${MAX_BACKUP_AGE_MINUTES}" ]; then
-        echo "Newest backup is older than ${MAX_BACKUP_AGE_MINUTES} minutes, this run did not produce it" >&2
-        exit 1
-      fi
-
-      # 2. Minimum size
-      if [ "${LATEST_SIZE}" -lt "${MIN_BACKUP_BYTES}" ]; then
-        echo "Newest backup is smaller than ${MIN_BACKUP_BYTES} bytes" >&2
-        exit 1
-      fi
-
-      # 3. Size compared to the previous backup (a truncated dump is usually much smaller)
-      if [ "$(wc -l <<< "${LIST}")" -ge 2 ]; then
-        IFS=';' read -r _ PREVIOUS_NAME PREVIOUS_SIZE <<< "$(tail -n 2 <<< "${LIST}" | head -n 1)"
-        echo "Previous backup: ${PREVIOUS_NAME} (${PREVIOUS_SIZE} bytes)"
-        if [ "${PREVIOUS_SIZE}" -gt 0 ]; then
-          # Calculated once; the printed change and the threshold check both use this value
-          SIZE_PERCENT=$(awk -v latest="${LATEST_SIZE}" -v previous="${PREVIOUS_SIZE}" 'BEGIN { printf "%.10f", latest * 100 / previous }')
-          SIZE_CHANGE=$(awk -v percent="${SIZE_PERCENT}" 'BEGIN { printf "%+.10f", percent - 100 }')
-          echo "Size change compared to previous backup: ${SIZE_CHANGE}% (${LATEST_SIZE} vs ${PREVIOUS_SIZE} bytes, ${SIZE_PERCENT}% of previous)"
-          if awk -v percent="${SIZE_PERCENT}" -v minimum="${MIN_SIZE_PERCENT_OF_PREVIOUS}" 'BEGIN { exit !(percent < minimum) }'; then
-            echo "Newest backup is less than ${MIN_SIZE_PERCENT_OF_PREVIOUS}% of the previous one" >&2
-            exit 1
-          fi
-        else
-          echo "Previous backup is empty, skipping size comparison"
-        fi
-      else
-        echo "No previous backup to compare against, skipping size comparison"
-      fi
-
-      # 4. Format: the object must be an age file (first line of the age header)
-      HEADER=$(rclone cat --count 21 "${PREFIX}${LATEST_NAME}")
-      if [ "${HEADER}" != "age-encryption.org/v1" ]; then
-        echo "Newest backup does not start with an age header" >&2
-        exit 1
-      fi
-
-      echo "All checks passed"
-
-      # 5. Report the successful backup to SigNoz as a span covering the dump + upload.
-      report_backup() {
-        tbot start -c "${CI_PROJECT_DIR}/tbot-otlp-tunnel.yaml" > /tmp/tbot-tunnel.log 2>&1 &
-        TBOT_PID=$!
-
-        # Wait until the tunnel accepts connections
-        for _ in $(seq 1 60); do
-          if (exec 3<>"/dev/tcp/127.0.0.1/${OTLP_TUNNEL_PORT}") 2>/dev/null; then
-            break
-          fi
-          sleep 1
-        done
-
-        ATTRS="backup.target=${TARGET},backup.object=${LATEST_NAME},backup.size_bytes=${LATEST_SIZE}"
-        if [ -n "${SIZE_CHANGE:-}" ]; then
-          ATTRS="${ATTRS},backup.size_change_percent=${SIZE_CHANGE}"
-        fi
-        ATTRS="${ATTRS},ci.pipeline.id=${CI_PIPELINE_ID},ci.job.url=${CI_JOB_URL}"
-
-        local rc=0
-        timeout 60 otel-cli span \
-          --verbose --fail \
-          --endpoint "http://127.0.0.1:${OTLP_TUNNEL_PORT}" \
-          --protocol http/protobuf \
-          --timeout 30s \
-          --service gl-backup-runner \
-          --name backup \
-          --kind internal \
-          --status-code ok \
-          --start "${BACKUP_STARTED_AT}" \
-          --end "${BACKUP_FINISHED_AT}" \
-          --attrs "${ATTRS}" || rc=$?
-
-        kill "${TBOT_PID}" 2>/dev/null || true
-        if [ "${rc}" -ne 0 ]; then
-          cat /tmp/tbot-tunnel.log >&2
-        fi
-        return "${rc}"
-      }
-
-      if report_backup; then
-        echo "Reported backup to SigNoz"
-      else
-        echo "WARNING: could not report the backup to SigNoz" >&2
-      fi
-
-verify:codezero-staging:
-  extends:
-    - .verify:postgres
-  needs:
-    - backup:codezero-staging
-  variables:
-    TARGET: codezero-staging
-
-verify:crater-staging:
-  extends:
-    - .verify:postgres
-  needs:
-    - backup:crater-staging
-  variables:
-    TARGET: crater-staging
-
-verify:cygnus-staging:
-  extends:
-    - .verify:postgres
-  needs:
-    - backup:cygnus-staging
-  variables:
-    TARGET: cygnus-staging
-
-verify:codezero-production:
-  extends:
-    - .verify:postgres
-  needs:
-    - backup:codezero-production
-  variables:
-    TARGET: codezero-production
-
-verify:crater-production:
-  extends:
-    - .verify:postgres
-  needs:
-    - backup:crater-production
-  variables:
-    TARGET: crater-production
-
-verify:cygnus-production:
-  extends:
-    - .verify:postgres
-  needs:
-    - backup:cygnus-production
-  variables:
-    TARGET: cygnus-production
+include:
+  - local: pipelines/backup-runner/teleport.gitlab-ci.yml
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
+      type: pg
+      target: codezero-staging
+      node: v2202606227532477016
+      pg_container: codezero-postgres
+      pg_user: sagittarius
+      pg_database: sagittarius_production
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
+      type: pg
+      target: crater-staging
+      node: v2202606227532477016
+      pg_container: staging-crater-postgres
+      pg_user: crater
+      pg_database: crater_production
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
+      type: pg
+      target: cygnus-staging
+      node: v2202606227532477016
+      pg_container: staging_cygnus_postgres
+      pg_user: cygnus
+      pg_database: payload
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
+      type: pg
+      target: codezero-production
+      node: v2202611227532557028
+      pg_container: codezero-postgres
+      pg_user: sagittarius
+      pg_database: sagittarius_production
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
+      type: pg
+      target: crater-production
+      node: v2202611227532557028
+      pg_container: production-crater-postgres
+      pg_user: crater
+      pg_database: crater_production
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
+      type: pg
+      target: cygnus-production
+      node: v2202611227532557028
+      pg_container: production_cygnus_postgres
+      pg_user: cygnus
+      pg_database: payload

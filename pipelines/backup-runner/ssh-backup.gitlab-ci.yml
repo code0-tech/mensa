@@ -1,0 +1,107 @@
+spec:
+  inputs:
+    ### SHARED INPUTS
+    type:
+      options:
+        - pg
+      description: The variant of backup to take
+    target:
+      description: The target of the backup to take
+    node:
+      description: The node the backup is taken from
+    backup_bucket:
+      default: backups
+    min_backup_bytes:
+      default: "1024"
+    min_size_percent_of_previous:
+      default: "50"
+    max_backup_age_minutes:
+      default: "120"
+    ### PG INPUTS
+    pg_container:
+      description: The container the database is running in
+      rules:
+        - if: $[[ inputs.type ]] == "pg"
+          default: ""
+    pg_user:
+      description: The database user for the backup
+      rules:
+        - if: $[[ inputs.type ]] == "pg"
+          default: ""
+    pg_database:
+      description: The database for the backup
+      rules:
+        - if: $[[ inputs.type ]] == "pg"
+          default: ""
+---
+
+include:
+  - local: pipelines/backup-runner/verify-backup.gitlab-ci.yml
+    inputs:
+      type: $[[ inputs.type ]]
+      target: $[[ inputs.target ]]
+      backup_bucket: $[[ inputs.backup_bucket ]]
+      min_backup_bytes: "$[[ inputs.min_backup_bytes ]]"
+      min_size_percent_of_previous: "$[[ inputs.min_size_percent_of_previous ]]"
+      max_backup_age_minutes: "$[[ inputs.max_backup_age_minutes ]]"
+      backup_job: backup:$[[ inputs.type ]]:$[[ inputs.target ]]
+
+.config:pg:$[[ inputs.target ]]:
+  variables:
+    BACKUP_EXTENSION: "dump"
+    REMOTE_COMMAND: "docker exec $[[ inputs.pg_container ]] pg_dump --username=$[[ inputs.pg_user ]] --dbname=$[[ inputs.pg_database ]] --format=custom --compress=zstd:3"
+
+backup:$[[ inputs.type ]]:$[[ inputs.target ]]:
+  extends:
+    - .teleport:install
+    - .config:$[[ inputs.type ]]:$[[ inputs.target ]]
+  stage: backup
+  image: ghcr.io/code0-tech/build-images/backup-runner:718.1
+  timeout: 30m
+  interruptible: false
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+  variables:
+    RCLONE_CONFIG_R2_TYPE: s3
+    RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+    RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+  script:
+    - >
+      tbot start identity
+      --oneshot
+      --destination=/tmp/tbot
+      --proxy-server="${TELEPORT_PROXY}"
+      --join-method=gitlab
+      --token=backup-runner
+    - TS=$(date -u +%Y-%m-%dT%H-%M-%SZ)
+    - REMOTE="r2:$[[ inputs.backup_bucket ]]/$[[ inputs.type ]]/$[[ inputs.target ]]/$[[ inputs.target ]]-${TS}.${BACKUP_EXTENSION}.age"
+    - |
+      set -euo pipefail
+
+      # Do not leave a (possibly truncated) object behind when anything in the pipeline fails
+      trap 'rc=$?; if [ "$rc" -ne 0 ]; then rclone deletefile "$REMOTE" 2>/dev/null || true; fi' EXIT
+
+      BACKUP_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+
+      tsh --identity=/tmp/tbot/identity --proxy="${TELEPORT_PROXY}" \
+        ssh "pipeline@$[[ inputs.node ]]" \
+        "${REMOTE_COMMAND}" \
+        | age --recipient "${AGE_RECIPIENT}" \
+        | rclone rcat "${REMOTE}"
+
+      SIZE=$(rclone lsf --format s "${REMOTE}")
+      echo "Uploaded ${REMOTE} (${SIZE} bytes)"
+      if [ "${SIZE}" -lt "$[[ inputs.min_backup_bytes ]]" ]; then
+        echo "Backup is smaller than $[[ inputs.min_backup_bytes ]] bytes, treating as failed" >&2
+        exit 1
+      fi
+
+      BACKUP_FINISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+      {
+        echo "BACKUP_STARTED_AT=${BACKUP_STARTED_AT}"
+        echo "BACKUP_FINISHED_AT=${BACKUP_FINISHED_AT}"
+      } > backup.env
+  artifacts:
+    reports:
+      dotenv: backup.env
