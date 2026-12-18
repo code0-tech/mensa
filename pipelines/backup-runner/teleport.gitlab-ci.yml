@@ -1,0 +1,10 @@
+.teleport:install:
+  id_tokens:
+    TBOT_GITLAB_JWT:
+      aud: tp.code0.tech
+  variables:
+    TELEPORT_PROXY: tp.code0.tech:443
+  before_script:
+    - curl -fsSL "https://${TELEPORT_PROXY}/scripts/install.sh" -o /tmp/teleport-install.sh
+    - bash /tmp/teleport-install.sh
+    - tbot version

@@ -1,0 +1,141 @@
+spec:
+  inputs:
+    type:
+      options:
+        - pg
+      description: The variant of backup to take
+    target:
+      description: The target of the backup to take
+    backup_bucket:
+      default: backups
+    min_backup_bytes:
+      default: "1024"
+    min_size_percent_of_previous:
+      default: "50"
+    max_backup_age_minutes:
+      default: "120"
+    backup_job:
+      description: The job that produces the backup to verify
+---
+
+verify:$[[ inputs.type ]]:$[[ inputs.target ]]:
+  stage: verify
+  image: ghcr.io/code0-tech/build-images/backup-runner:718.1
+  timeout: 10m
+  extends:
+    - .teleport:install
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+  needs:
+    - $[[ inputs.backup_job ]]
+  variables:
+    RCLONE_CONFIG_R2_TYPE: s3
+    RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+    RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+    OTLP_TUNNEL_PORT: "4318"
+  script:
+    - |
+      set -euo pipefail
+
+      PREFIX="r2:$[[ inputs.backup_bucket ]]/$[[ inputs.type ]]/$[[ inputs.target ]]/"
+
+      # Object names contain a sortable timestamp, so sorting by name sorts by creation time.
+      # Output format per line: <modtime>;<name>;<size>
+      LIST=$(rclone lsf --files-only --format tps "${PREFIX}" | sort -t';' -k2,2)
+      if [ -z "${LIST}" ]; then
+        echo "No backups found under ${PREFIX}" >&2
+        exit 1
+      fi
+
+      IFS=';' read -r LATEST_TIME LATEST_NAME LATEST_SIZE <<< "$(tail -n 1 <<< "${LIST}")"
+      echo "Latest backup: ${LATEST_NAME} (${LATEST_SIZE} bytes, written ${LATEST_TIME} UTC)"
+
+      # 1. Freshness: the newest object must come from this pipeline run
+      AGE_MINUTES=$(( ( $(date -u +%s) - $(date -u -d "${LATEST_TIME}" +%s) ) / 60 ))
+      echo "Age: ${AGE_MINUTES} minutes"
+      if [ "${AGE_MINUTES}" -gt "$[[ inputs.max_backup_age_minutes ]]" ]; then
+        echo "Newest backup is older than $[[ inputs.max_backup_age_minutes ]] minutes, this run did not produce it" >&2
+        exit 1
+      fi
+
+      # 2. Minimum size
+      if [ "${LATEST_SIZE}" -lt "$[[ inputs.min_backup_bytes ]]" ]; then
+        echo "Newest backup is smaller than $[[ inputs.min_backup_bytes ]] bytes" >&2
+        exit 1
+      fi
+
+      # 3. Size compared to the previous backup (a truncated dump is usually much smaller)
+      if [ "$(wc -l <<< "${LIST}")" -ge 2 ]; then
+        IFS=';' read -r _ PREVIOUS_NAME PREVIOUS_SIZE <<< "$(tail -n 2 <<< "${LIST}" | head -n 1)"
+        echo "Previous backup: ${PREVIOUS_NAME} (${PREVIOUS_SIZE} bytes)"
+        if [ "${PREVIOUS_SIZE}" -gt 0 ]; then
+          # Calculated once; the printed change and the threshold check both use this value
+          SIZE_PERCENT=$(awk -v latest="${LATEST_SIZE}" -v previous="${PREVIOUS_SIZE}" 'BEGIN { printf "%.10f", latest * 100 / previous }')
+          SIZE_CHANGE=$(awk -v percent="${SIZE_PERCENT}" 'BEGIN { printf "%+.10f", percent - 100 }')
+          echo "Size change compared to previous backup: ${SIZE_CHANGE}% (${LATEST_SIZE} vs ${PREVIOUS_SIZE} bytes, ${SIZE_PERCENT}% of previous)"
+          if awk -v percent="${SIZE_PERCENT}" -v minimum="$[[ inputs.min_size_percent_of_previous ]]" 'BEGIN { exit !(percent < minimum) }'; then
+            echo "Newest backup is less than $[[ inputs.min_size_percent_of_previous ]]% of the previous one" >&2
+            exit 1
+          fi
+        else
+          echo "Previous backup is empty, skipping size comparison"
+        fi
+      else
+        echo "No previous backup to compare against, skipping size comparison"
+      fi
+
+      # 4. Format: the object must be an age file (first line of the age header)
+      HEADER=$(rclone cat --count 21 "${PREFIX}${LATEST_NAME}")
+      if [ "${HEADER}" != "age-encryption.org/v1" ]; then
+        echo "Newest backup does not start with an age header" >&2
+        exit 1
+      fi
+
+      echo "All checks passed"
+
+      # 5. Report the successful backup to SigNoz as a span covering the dump + upload.
+      report_backup() {
+        tbot start -c "${CI_PROJECT_DIR}/tbot-otlp-tunnel.yaml" > /tmp/tbot-tunnel.log 2>&1 &
+        TBOT_PID=$!
+
+        # Wait until the tunnel accepts connections
+        for _ in $(seq 1 60); do
+          if (exec 3<>"/dev/tcp/127.0.0.1/${OTLP_TUNNEL_PORT}") 2>/dev/null; then
+            break
+          fi
+          sleep 1
+        done
+
+        ATTRS="backup.target=$[[ inputs.target ]],backup.type=$[[ inputs.type ]],backup.object=${LATEST_NAME},backup.size_bytes=${LATEST_SIZE}"
+        if [ -n "${SIZE_CHANGE:-}" ]; then
+          ATTRS="${ATTRS},backup.size_change_percent=${SIZE_CHANGE}"
+        fi
+        ATTRS="${ATTRS},ci.pipeline.id=${CI_PIPELINE_ID},ci.job.url=${CI_JOB_URL}"
+
+        local rc=0
+        timeout 60 otel-cli span \
+          --verbose --fail \
+          --endpoint "http://127.0.0.1:${OTLP_TUNNEL_PORT}" \
+          --protocol http/protobuf \
+          --timeout 30s \
+          --service gl-backup-runner \
+          --name backup \
+          --kind internal \
+          --status-code ok \
+          --start "${BACKUP_STARTED_AT}" \
+          --end "${BACKUP_FINISHED_AT}" \
+          --attrs "${ATTRS}" || rc=$?
+
+        kill "${TBOT_PID}" 2>/dev/null || true
+        if [ "${rc}" -ne 0 ]; then
+          cat /tmp/tbot-tunnel.log >&2
+        fi
+        return "${rc}"
+      }
+
+      if report_backup; then
+        echo "Reported backup to SigNoz"
+      else
+        echo "WARNING: could not report the backup to SigNoz" >&2
+      fi
