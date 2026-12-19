@@ -68,6 +68,11 @@ data "gitlab_project_variable" "backup_age_recipient" {
   key     = "AGE_RECIPIENT_BACKUP"
 }
 
+data "gitlab_project_variable" "cygnus_staging_sync_age_recipient" {
+  project = "code0-tech/secret-manager"
+  key     = "AGE_RECIPIENT_CYGNUS_STAGING_SYNC"
+}
+
 data "cloudflare_api_token_permission_groups_list" "r2_bucket_item_write" {
   name  = urlencode(local.backup_r2_permission)
   scope = "com.cloudflare.edge.r2.bucket"
@@ -106,6 +111,10 @@ locals {
     }
     AGE_RECIPIENT = {
       value  = data.gitlab_project_variable.backup_age_recipient.value
+      masked = false
+    }
+    AGE_RECIPIENT_CYGNUS_STAGING_SYNC = {
+      value  = data.gitlab_project_variable.cygnus_staging_sync_age_recipient.value
       masked = false
     }
   }
