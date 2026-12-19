@@ -36,4 +36,7 @@ module "backup" {
 
 module "gitlab" {
   source = "../../system/gitlab"
+
+  cloudflare_account_id = var.cloudflare_account_id
+  backup_bucket         = module.backup.bucket
 }
