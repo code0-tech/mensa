@@ -67,6 +67,7 @@ include:
       pg_container: production_cygnus_postgres
       pg_user: cygnus
       pg_database: payload
+      extra_age_recipients: $AGE_RECIPIENT_CYGNUS_STAGING_SYNC
   - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
     inputs:
       type: docker_volume
@@ -74,3 +75,4 @@ include:
       node: v2202611227532557028
       docker_volume_container: production_cygnus_cygnus
       docker_volume_path: /cygnus/.next/standalone/media
+      extra_age_recipients: $AGE_RECIPIENT_CYGNUS_STAGING_SYNC

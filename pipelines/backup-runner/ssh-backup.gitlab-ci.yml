@@ -18,6 +18,9 @@ spec:
       default: "50"
     max_backup_age_minutes:
       default: "120"
+    extra_age_recipients:
+      default: ""
+      description: Space separated list of additional age recipients
     ### PG INPUTS
     pg_container:
       description: The container the database is running in
@@ -101,13 +104,17 @@ backup:$[[ inputs.type ]]:$[[ inputs.target ]]:
       # Do not leave a (possibly truncated) object behind when anything in the pipeline fails
       trap 'rc=$?; if [ "$rc" -ne 0 ]; then rclone deletefile "$REMOTE" 2>/dev/null || true; fi' EXIT
 
+      # One recipient per line. The extra recipients are intentionally unquoted so that
+      # each space-separated entry becomes its own line.
+      printf '%s\n' "${AGE_RECIPIENT}" $[[ inputs.extra_age_recipients ]] > /tmp/age-recipients.txt
+
       BACKUP_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
 
       tsh --identity=/tmp/tbot/identity --proxy="${TELEPORT_PROXY}" \
         ssh "pipeline@$[[ inputs.node ]]" \
         "${REMOTE_COMMAND}" \
         | ${COMPRESS_COMMAND} \
-        | age --recipient "${AGE_RECIPIENT}" \
+        | age --recipients-file /tmp/age-recipients.txt \
         | rclone rcat "${REMOTE}"
 
       SIZE=$(rclone lsf --format s "${REMOTE}")
