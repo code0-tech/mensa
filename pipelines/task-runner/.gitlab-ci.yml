@@ -1,0 +1,10 @@
+default:
+  tags:
+    - infra-backup-runner
+
+stages:
+  - sync
+
+include:
+  - local: pipelines/teleport.gitlab-ci.yml
+  - local: pipelines/task-runner/cygnus-staging-sync.gitlab-ci.yml
