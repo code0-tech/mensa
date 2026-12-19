@@ -1,0 +1,132 @@
+sync:cygnus-staging:
+  stage: sync
+  extends:
+    - .teleport:install
+  image: ghcr.io/code0-tech/build-images/backup-runner:726.3
+  interruptible: false
+  resource_group: cygnus-staging-sync
+  environment:
+    name: cygnus-staging-sync
+    action: access
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+  variables:
+    RCLONE_CONFIG_R2_TYPE: s3
+    RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+    RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+    STAGING_NODE: v2202606227532477016
+    PG_CONTAINER: staging_cygnus_postgres
+    PG_USER: cygnus
+    APP_CONTAINER: staging_cygnus_cygnus
+    MEDIA_PATH: /cygnus/.next/standalone/media
+    HEALTH_URL: http://127.0.0.1:3000/
+    STATE_URL: ${CI_API_V4_URL}/projects/code0-tech%2Finfrastructure%2Fmensa/terraform/state/server_staging
+  script:
+    - >
+      tbot start identity
+      --oneshot
+      --destination=/tmp/tbot
+      --proxy-server="${TELEPORT_PROXY}"
+      --join-method=gitlab
+      --token=cygnus-staging-sync
+    - |
+      set -euo pipefail
+
+      staging_ssh() {
+        tsh --identity=/tmp/tbot/identity --proxy="${TELEPORT_PROXY}" ssh "pipeline@${STAGING_NODE}" "$@"
+      }
+      staging_psql() {
+        staging_ssh "docker exec ${PG_CONTAINER} psql -U ${PG_USER} -d postgres -v ON_ERROR_STOP=1 -c \"$1\""
+      }
+
+      LOCK_ID=$(cat /proc/sys/kernel/random/uuid)
+      LOCK_BODY=$(printf '{"ID":"%s","Operation":"cygnus-staging-sync","Info":"%s","Who":"%s","Version":"","Created":"%s","Path":""}' \
+        "${LOCK_ID}" "${CI_PIPELINE_URL}" "${GITLAB_USER_LOGIN}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+      LOCKED=0
+      APP_STOPPED=0
+
+      # Always bring the app back and release the lock, also when something failed
+      cleanup() {
+        rc=$?
+        if [ "${APP_STOPPED}" = 1 ]; then
+          staging_ssh "docker start ${APP_CONTAINER}" || echo "WARNING: could not start ${APP_CONTAINER}" >&2
+        fi
+        if [ "${LOCKED}" = 1 ]; then
+          curl -fsS -X DELETE --user "gitlab-ci-token:${CI_JOB_TOKEN}" -H "Content-Type: application/json" \
+            -d "${LOCK_BODY}" "${STATE_URL}/lock" \
+            || echo "WARNING: could not release the server_staging state lock (lock ID ${LOCK_ID}), unlock it manually" >&2
+        fi
+        exit "${rc}"
+      }
+      trap cleanup EXIT
+
+      # 1. Pick the newest backups. Object names contain a sortable timestamp.
+      latest_object() {
+        local name
+        name=$(rclone lsf --files-only "r2:backups/$1/" | sort | tail -n 1)
+        if [ -z "${name}" ]; then
+          echo "No backups found under $1" >&2
+          exit 1
+        fi
+        echo "$1/${name}"
+      }
+      DB_OBJECT="r2:backups/$(latest_object pg/cygnus-production)"
+      MEDIA_OBJECT="r2:backups/$(latest_object docker_volume/cygnus-media-production)"
+      echo "Database: ${DB_OBJECT}"
+      echo "Media: ${MEDIA_OBJECT}"
+
+      # 2. Lock the Terraform state so no apply changes the staging containers meanwhile
+      for attempt in $(seq 1 10); do
+        CODE=$(curl -sS -o /tmp/lock-response -w '%{http_code}' -X POST \
+          --user "gitlab-ci-token:${CI_JOB_TOKEN}" -H "Content-Type: application/json" \
+          -d "${LOCK_BODY}" "${STATE_URL}/lock")
+        case "${CODE}" in
+          200) LOCKED=1; break ;;
+          409|423) echo "State is locked (attempt ${attempt}/10): $(cat /tmp/lock-response)"; sleep 60 ;;
+          *) echo "Unexpected response ${CODE} when locking the state" >&2; cat /tmp/lock-response >&2; exit 1 ;;
+        esac
+      done
+      if [ "${LOCKED}" != 1 ]; then
+        echo "Could not lock the server_staging state, giving up" >&2
+        exit 1
+      fi
+
+      # 3. Restore the database next to the live one (the app keeps running on the old data)
+      staging_psql "DROP DATABASE IF EXISTS payload_new"
+      staging_psql "DROP DATABASE IF EXISTS payload_old"
+      staging_psql "CREATE DATABASE payload_new"
+      rclone cat "${DB_OBJECT}" \
+        | age --decrypt --identity "${AGE_IDENTITY_CYGNUS_STAGING_SYNC}" \
+        | staging_ssh "docker exec -i ${PG_CONTAINER} pg_restore -U ${PG_USER} -d payload_new --no-owner --exit-on-error"
+
+      # 4. Replace the media files
+      staging_ssh "docker exec ${APP_CONTAINER} find ${MEDIA_PATH} -mindepth 1 -delete"
+      rclone cat "${MEDIA_OBJECT}" \
+        | age --decrypt --identity "${AGE_IDENTITY_CYGNUS_STAGING_SYNC}" \
+        | zstd -d \
+        | staging_ssh "docker cp - ${APP_CONTAINER}:${MEDIA_PATH}"
+
+      # 5. Swap the databases while the app is stopped
+      staging_ssh "docker stop ${APP_CONTAINER}"
+      APP_STOPPED=1
+      staging_psql "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('payload', 'payload_new') AND pid <> pg_backend_pid()"
+      staging_psql "ALTER DATABASE payload RENAME TO payload_old; ALTER DATABASE payload_new RENAME TO payload"
+      staging_ssh "docker start ${APP_CONTAINER}"
+      APP_STOPPED=0
+
+      # 6. Wait until the app answers (the entrypoint runs the migrations first), then drop the previous database
+      HEALTHY=0
+      for _ in $(seq 1 60); do
+        if staging_ssh "docker exec ${APP_CONTAINER} wget -q -O /dev/null -T 10 ${HEALTH_URL}"; then
+          HEALTHY=1
+          break
+        fi
+        sleep 5
+      done
+      if [ "${HEALTHY}" != 1 ]; then
+        echo "${APP_CONTAINER} did not become healthy. The previous data is kept in the database payload_old." >&2
+        exit 1
+      fi
+      staging_psql "DROP DATABASE payload_old"
+      echo "cygnus staging now runs on ${DB_OBJECT} and ${MEDIA_OBJECT}"

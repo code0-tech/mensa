@@ -7,7 +7,7 @@ stages:
   - verify
 
 include:
-  - local: pipelines/backup-runner/teleport.gitlab-ci.yml
+  - local: pipelines/teleport.gitlab-ci.yml
 
   ### STAGING
   - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
