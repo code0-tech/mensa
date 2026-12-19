@@ -1,0 +1,35 @@
+apiVersion: resources.teleport.dev/v1
+kind: TeleportRoleV8
+metadata:
+  name: mwi-cygnus-staging-sync
+spec:
+  allow:
+    logins:
+      - pipeline
+    node_labels:
+      "server":
+        - "staging"
+---
+apiVersion: resources.teleport.dev/v1
+kind: TeleportBotV1
+metadata:
+  name: cygnus-staging-sync
+spec:
+  roles:
+    - mwi-cygnus-staging-sync
+    - mwi-app-signoz-otlp
+---
+apiVersion: resources.teleport.dev/v2
+kind: TeleportProvisionToken
+metadata:
+  name: cygnus-staging-sync
+spec:
+  roles:
+    - Bot
+  bot_name: cygnus-staging-sync
+  join_method: gitlab
+  gitlab:
+    domain: gitlab.com
+    allow:
+      - project_path: code0-tech/infrastructure/task-runner
+        environment: cygnus-staging-sync
