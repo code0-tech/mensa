@@ -1,0 +1,52 @@
+checks:
+  - name: cygnus
+    older: { file: system/production/cygnus.tf }
+    newer: { file: system/staging/cygnus.tf }
+    pattern: 'ghcr\.io/code0-tech/cygnus:(?<version>\d+)"'
+    mode: number
+
+  - name: crater
+    older: { file: system/production/crater.tf }
+    newer: { file: system/staging/crater.tf }
+    pattern: 'registry\.gitlab\.com/code0-tech/development/crater:(?<version>\d+)"'
+    mode: number
+
+  - name: codezero
+    older: { file: system/production/codezero.tf }
+    newer: { file: system/staging/codezero.tf }
+    pattern: 'image_tag\s*=\s*"0\.0\.0-experimental-(?<version>\d+)-'
+    mode: number
+
+  - name: codezero actions
+    older: { file: system/production/codezero_actions.tf }
+    newer: { file: system/staging/codezero_actions.tf }
+    pattern: 'action_version\s*=\s*"0\.0\.0-experimental-(?<version>\d+)-'
+    mode: number
+
+  - name: tbot
+    older: { file: system/production/otel_agent.tf }
+    newer: { file: system/staging/otel_agent.tf }
+    pattern: 'tbot-distroless:(?<version>[^"]+)"'
+    mode: semver
+    severity: warn
+
+  - name: tbot
+    older: { file: system/production/otel_agent.tf }
+    newer: { file: system/administration/otel_agent.tf }
+    pattern: 'tbot-distroless:(?<version>[^"]+)"'
+    mode: semver
+    severity: warn
+
+  - name: otel collector
+    older: { file: system/production/otel_agent.tf }
+    newer: { file: system/staging/otel_agent.tf }
+    pattern: 'opentelemetry-collector-contrib:(?<version>[^"]+)"'
+    mode: semver
+    severity: warn
+
+  - name: otel collector
+    older: { file: system/production/otel_agent.tf }
+    newer: { file: system/administration/otel_agent.tf }
+    pattern: 'opentelemetry-collector-contrib:(?<version>[^"]+)"'
+    mode: semver
+    severity: warn
