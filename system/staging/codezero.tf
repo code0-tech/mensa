@@ -28,12 +28,12 @@ data "gitlab_project_variable" "libredesk_inbox_secret_staging" {
 }
 
 module "codezero" {
-  source = "github.com/code0-tech/reticulum//terraform/docker?ref=3773c2ee38d982d1e60dbe368ad37056cdb5cba1"
+  source = "github.com/code0-tech/reticulum//terraform/docker?ref=960c08ca89542ec864add7e766d792d0d5ff02bc"
 
   hostname              = "staging.codezero.build"
   initial_root_mail     = "root@code0.tech"
   initial_root_password = random_password.codezero_initial_root_password.result
-  image_tag             = "0.0.0-experimental-3214157997-3773c2ee38d982d1e60dbe368ad37056cdb5cba1"
+  image_tag             = "0.0.0-experimental-3229925687-960c08ca89542ec864add7e766d792d0d5ff02bc"
   image_edition         = "cloud"
   image_registry        = "ghcr.io/code0-tech/reticulum/ci-builds"
 
