@@ -92,6 +92,14 @@ push-artifact:teleport-config:
     reports:
       dotenv: teleport-config.env
 
+check:version-order:
+  stage: preflight
+  image: ruby:3.4-alpine
+  script:
+    - ruby scripts/version_check.rb
+  allow_failure:
+    exit_codes: 64
+
 tf-plan:main:
   extends:
     - .tf-plan
