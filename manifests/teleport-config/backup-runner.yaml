@@ -8,6 +8,7 @@ spec:
       - pipeline
     node_labels:
       "server":
+        - "administration"
         - "staging"
         - "production"
 ---

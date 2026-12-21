@@ -76,3 +76,35 @@ include:
       docker_volume_container: production_cygnus_cygnus
       docker_volume_path: /cygnus/.next/standalone/media
       extra_age_recipients: $AGE_RECIPIENT_CYGNUS_STAGING_SYNC
+
+  ### ADMINISTRATION
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
+      type: pg
+      target: outline
+      node: v2202406227532274804
+      pg_container: outline_postgres
+      pg_user: outline
+      pg_database: outline
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
+      type: docker_volume
+      target: outline-data
+      node: v2202406227532274804
+      docker_volume_container: outline_outline
+      docker_volume_path: /var/lib/outline/data
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
+      type: pg
+      target: libredesk
+      node: v2202406227532274804
+      pg_container: libredesk_postgres
+      pg_user: libredesk
+      pg_database: libredesk
+  - local: pipelines/backup-runner/ssh-backup.gitlab-ci.yml
+    inputs:
+      type: docker_volume
+      target: libredesk-uploads
+      node: v2202406227532274804
+      docker_volume_container: libredesk_libredesk
+      docker_volume_path: /libredesk/uploads
