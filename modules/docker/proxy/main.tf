@@ -12,7 +12,7 @@ terraform {
 }
 
 data "docker_registry_image" "proxy" {
-  name = "nginxproxy/nginx-proxy:1.11.8"
+  name = "nginxproxy/nginx-proxy:1.11.9"
 }
 
 resource "docker_image" "proxy" {
