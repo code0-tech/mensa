@@ -2,10 +2,10 @@ apiVersion: vendir.k14s.io/v1alpha1
 directories:
 - contents:
   - git:
-      commitTitle: Bump kine to v0.17.8...
-      sha: 77c474604bef328a4fd421fd5161c9ab3acedf32
+      commitTitle: Add TCPRoute validation to Gateway API docker test...
+      sha: 7543011913203918f19d4049d8cc58ab42d67605
       tags:
-      - v1.37.3+k3s1
+      - v1.37.4+k3s1
     path: .
   path: modules/k3s/server_node/vendor
 - contents:
