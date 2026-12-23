@@ -96,7 +96,14 @@ check:version-order:
   stage: preflight
   image: ruby:3.4-alpine
   script:
-    - ruby scripts/version_check.rb
+    - ruby scripts/version_check.rb | tee output || exit_code=$?
+    - |
+      echo -e "\e[0Ksection_start:`date +%s`:glpa_summary\r\e[0KHeader of the summary"
+      echo '```'
+      cat output
+      echo '```'
+      echo -e "\e[0Ksection_end:`date +%s`:glpa_summary\r\e[0K"
+      exit $exit_code
   allow_failure:
     exit_codes: 64
 
