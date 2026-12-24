@@ -82,6 +82,13 @@ resource "docker_container" "cygnus" {
 
   network_mode = "bridge"
 
+  log_driver = "fluentd"
+  log_opts = {
+    fluentd-address              = "localhost:24224"
+    fluentd-async                = "true"
+    fluentd-sub-second-precision = "true"
+  }
+
   networks_advanced {
     name = docker_network.cygnus.name
   }
