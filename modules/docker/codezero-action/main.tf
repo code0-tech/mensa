@@ -34,6 +34,14 @@ resource "docker_container" "container" {
     "ACTION_ID=${var.identifier}",
   ], var.additional_envs)
 
+  log_driver = "fluentd"
+  log_opts = {
+    fluentd-address              = "localhost:24224"
+    fluentd-async                = "true"
+    fluentd-sub-second-precision = "true"
+    tag                          = "${var.identifier}-action"
+  }
+
   dynamic "networks_advanced" {
     for_each = compact(var.docker_networks)
     content {
