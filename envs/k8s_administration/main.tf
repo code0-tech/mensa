@@ -67,7 +67,7 @@ module "signoz" {
   source = "../../modules/k8s/signoz"
 
   # renovate: datasource=helm depName=signoz registryUrl=https://charts.signoz.io
-  chart_version = "1.0.2"
+  chart_version = "1.1.1"
   cluster_name  = "administration"
 }
 
