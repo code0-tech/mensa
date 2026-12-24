@@ -87,6 +87,7 @@ resource "docker_container" "cygnus" {
     fluentd-address              = "localhost:24224"
     fluentd-async                = "true"
     fluentd-sub-second-precision = "true"
+    tag                          = "cygnus"
   }
 
   networks_advanced {
