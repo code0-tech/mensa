@@ -52,6 +52,10 @@ processors:
         action: upsert
 %{ endfor ~}
 
+  transform/fluent_forward:
+    log_statements:
+      - 'set(resource.attributes["service.name"], log.attributes["fluent.tag"])'
+
   batch:
     timeout: 5s
     send_batch_size: 1024
@@ -78,7 +82,11 @@ service:
       receivers: [otlp]
       processors: [resourcedetection, resource, batch]
       exporters: [otlphttp]
-    logs:
-      receivers: [otlp, fluent_forward]
+    logs/otlp:
+      receivers: [otlp]
       processors: [resourcedetection, resource, batch]
+      exporters: [otlphttp]
+    logs/fluent_forward:
+      receivers: [fluent_forward]
+      processors: [resourcedetection, resource, transform/fluent_forward, batch]
       exporters: [otlphttp]
