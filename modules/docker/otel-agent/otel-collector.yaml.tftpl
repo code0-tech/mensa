@@ -19,6 +19,9 @@ receivers:
       http:
         endpoint: 0.0.0.0:4318
 
+  fluent_forward:
+    endpoint: 0.0.0.0:24224
+
 processors:
   resourcedetection:
     detectors: [system]
@@ -76,6 +79,6 @@ service:
       processors: [resourcedetection, resource, batch]
       exporters: [otlphttp]
     logs:
-      receivers: [otlp]
+      receivers: [otlp, fluent_forward]
       processors: [resourcedetection, resource, batch]
       exporters: [otlphttp]

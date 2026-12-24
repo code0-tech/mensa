@@ -32,6 +32,12 @@ resource "docker_container" "otel_collector" {
     read_only      = true
   }
 
+  ports {
+    internal = 24224
+    external = 24224
+    ip       = "127.0.0.1"
+  }
+
   network_mode = "bridge"
 
   networks_advanced {
