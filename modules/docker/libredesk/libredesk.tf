@@ -1,5 +1,5 @@
 data "docker_registry_image" "libredesk" {
-  name = "libredesk/libredesk:v2.9.2"
+  name = "libredesk/libredesk:v2.10.0"
 }
 
 resource "docker_image" "libredesk" {
