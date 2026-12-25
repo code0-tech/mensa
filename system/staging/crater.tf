@@ -4,7 +4,7 @@ resource "random_password" "crater_jwt_secret" {
 }
 
 module "stripe_config" {
-  source = "git::ssh://git@github.com/code0-tech/mensa-private//modules/stripe/config?ref=77cc96eae8f300a1f9c861a272cf07e599b507ff"
+  source = "git::ssh://git@github.com/code0-tech/mensa-private//modules/stripe/config?ref=2a2d9d35acd68d3735bce953f6d3af8e151c58c5"
 
   webhook_url = "https://crater-staging.codezero.build/webhooks/stripe"
 }
@@ -34,7 +34,7 @@ data "gitlab_project_secure_file" "license_encryption_key" {
 }
 
 module "crater" {
-  source = "git::ssh://git@github.com/code0-tech/mensa-private//modules/docker/crater?ref=77cc96eae8f300a1f9c861a272cf07e599b507ff"
+  source = "git::ssh://git@github.com/code0-tech/mensa-private//modules/docker/crater?ref=2a2d9d35acd68d3735bce953f6d3af8e151c58c5"
 
   docker_name_prefix            = "staging-"
   docker_additional_network_ids = [docker_network.codezero_staging.name, module.proxy.docker_proxy_network_name]
