@@ -1,5 +1,5 @@
 receivers:
-  hostmetrics:
+  host_metrics:
     collection_interval: ${hostmetrics_scrape_interval}
     root_path: /hostfs
     scrapers:
@@ -23,7 +23,7 @@ receivers:
     endpoint: 0.0.0.0:24224
 
 processors:
-  resourcedetection:
+  resource_detection:
     detectors: [system]
     system:
       hostname_sources: ["os"]
@@ -61,7 +61,7 @@ processors:
     send_batch_size: 1024
 
 exporters:
-  otlphttp:
+  otlp_http:
     endpoint: ${otlp_export_endpoint}
     tls:
       # only reaches the tbot container
@@ -75,18 +75,18 @@ exporters:
 service:
   pipelines:
     metrics:
-      receivers: [hostmetrics, otlp]
-      processors: [resourcedetection, resource, batch]
-      exporters: [otlphttp]
+      receivers: [host_metrics, otlp]
+      processors: [resource_detection, resource, batch]
+      exporters: [otlp_http]
     traces:
       receivers: [otlp]
-      processors: [resourcedetection, resource, batch]
-      exporters: [otlphttp]
+      processors: [resource_detection, resource, batch]
+      exporters: [otlp_http]
     logs/otlp:
       receivers: [otlp]
-      processors: [resourcedetection, resource, batch]
-      exporters: [otlphttp]
+      processors: [resource_detection, resource, batch]
+      exporters: [otlp_http]
     logs/fluent_forward:
       receivers: [fluent_forward]
-      processors: [resourcedetection, resource, transform/fluent_forward, batch]
-      exporters: [otlphttp]
+      processors: [resource_detection, resource, transform/fluent_forward, batch]
+      exporters: [otlp_http]
