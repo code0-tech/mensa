@@ -94,7 +94,7 @@ push-artifact:teleport-config:
 
 check:version-order:
   stage: preflight
-  image: ruby:3.4-alpine
+  image: ruby:4.0-alpine
   script:
     - ruby scripts/version_check.rb | tee output || exit_code=$?
     - |
