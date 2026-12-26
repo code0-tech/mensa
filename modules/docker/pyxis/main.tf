@@ -12,7 +12,7 @@ terraform {
 }
 
 data "docker_registry_image" "pyxis" {
-  name = "ghcr.io/code0-tech/pyxis:81"
+  name = "ghcr.io/code0-tech/pyxis:83"
 }
 
 resource "docker_image" "pyxis" {
