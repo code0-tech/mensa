@@ -2,7 +2,7 @@ sync:cygnus-staging:
   stage: sync
   extends:
     - .teleport:install
-  image: ghcr.io/code0-tech/build-images/backup-runner:726.3
+  image: ghcr.io/code0-tech/build-images/backup-runner:743.1
   interruptible: false
   resource_group: cygnus-staging-sync
   environment:
