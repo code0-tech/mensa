@@ -78,7 +78,7 @@ backup:$[[ inputs.type ]]:$[[ inputs.target ]]:
     - .teleport:install
     - .config:$[[ inputs.type ]]:$[[ inputs.target ]]
   stage: backup
-  image: ghcr.io/code0-tech/build-images/backup-runner:726.3
+  image: ghcr.io/code0-tech/build-images/backup-runner:743.1
   timeout: 30m
   interruptible: false
   rules:
