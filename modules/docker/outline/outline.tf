@@ -1,5 +1,5 @@
 data "docker_registry_image" "outline" {
-  name = "outlinewiki/outline:1.13.0"
+  name = "outlinewiki/outline:1.14.0"
 }
 
 resource "docker_image" "outline" {
