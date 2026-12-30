@@ -1,5 +1,5 @@
 data "docker_registry_image" "redis" {
-  name = "redis:8.12.1"
+  name = "redis:8.12.2"
 }
 
 resource "docker_image" "redis" {
